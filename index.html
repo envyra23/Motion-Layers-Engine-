@@ -1,0 +1,1218 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MotionLayers Engine.</title>
+    <style>
+        :root {
+            --bg-color: #060709;
+            --text-color: #ffffff;
+            --text-muted: #6e717a;
+            --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            --accent-blue: #00a2ff;
+            --accent-green: #4ee1a1;
+            --accent-red: #ff3b30;
+            
+            /* Variable dinámica mutable desde JS */
+            --engine-accent: var(--accent-blue);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        html, body {
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            font-family: var(--font-sans);
+            height: 100%;
+            overflow: hidden; /* Bloqueamos scroll nativo para procesar la inercia */
+            -webkit-font-smoothing: antialiased;
+            cursor: none; 
+        }
+
+        /* --- CONTENEDOR VIRTUAL PARA SCROLL INERCIAL --- */
+        #scroll-container {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            will-change: transform;
+        }
+
+        /* --- SELECTOR DE COLOR INTERACTIVO --- */
+        #color-picker-panel {
+            position: fixed;
+            top: 35px;
+            right: 45px;
+            z-index: 10005;
+            display: flex;
+            gap: 12px;
+            background: rgba(255, 255, 255, 0.02);
+            padding: 10px 16px;
+            border-radius: 30px;
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(10px);
+            opacity: 0;
+            transition: opacity 1s ease;
+        }
+
+        .color-dot {
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            cursor: none;
+            border: 1px solid rgba(255,255,255,0.2);
+            transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        .color-dot:hover { transform: scale(1.3); }
+        .dot-blue { background: var(--accent-blue); }
+        .dot-green { background: var(--accent-green); }
+        .dot-red { background: var(--accent-red); }
+        .dot-purple { background: #af40ff; }
+
+        /* --- SCREEN DE INICIO (INTRO CON LOGO) --- */
+        #splash {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            height: 100dvh;
+            background-color: #000000;
+            z-index: 9999;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            transition: opacity 1s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        #splash-logo {
+            width: 240px;
+            max-width: 55vw;
+            opacity: 0;
+            transform: scale(0.96);
+            transition: opacity 1.2s cubic-bezier(0.16, 1, 0.3, 1), transform 1.2s cubic-bezier(0.16, 1, 0.3, 1);
+            user-select: none;
+            -webkit-user-drag: none;
+            pointer-events: none;
+        }
+
+        #splash-logo.visible {
+            opacity: 1;
+            transform: scale(1);
+        }
+
+        #ui-wrapper {
+            opacity: 0;
+            transition: opacity 1.8s ease-in-out;
+            width: 100%;
+        }
+
+        #webgl-container {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            height: 100dvh;
+            z-index: 1;
+            pointer-events: none;
+        }
+
+        .spatial-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 2;
+            pointer-events: none;
+            box-shadow: inset 0 0 120px rgba(0,0,0,0.85);
+            background: radial-gradient(circle at center, transparent 15%, rgba(6, 7, 9, 0.6) 100%);
+        }
+
+        section {
+            position: relative;
+            height: 100vh;
+            height: 100dvh;
+            width: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 45px;
+            z-index: 3;
+        }
+
+        header {
+            display: grid;
+            grid-template-columns: repeat(12, 1fr);
+            font-size: 11px;
+            letter-spacing: 0.05em;
+            text-transform: uppercase;
+        }
+
+        .meta-location {
+            grid-column: span 3;
+            color: var(--text-muted);
+            line-height: 1.5;
+            text-transform: none;
+            font-size: 12px;
+        }
+
+        nav {
+            grid-column: 4 / span 6;
+            display: flex;
+            gap: 35px;
+            justify-content: center;
+        }
+
+        nav a {
+            color: var(--text-muted);
+            text-decoration: none;
+            transition: color 0.3s;
+        }
+
+        nav a.active, nav a:hover { color: var(--text-color); }
+        .cta-work { grid-column: span 3; text-align: right; color: var(--text-color); text-decoration: none; }
+
+        main {
+            display: grid;
+            grid-template-columns: repeat(12, 1fr);
+            align-items: flex-end;
+            padding-bottom: 40px;
+        }
+
+        .hero-title {
+            grid-column: span 7;
+            font-size: clamp(44px, 6.5vw, 90px);
+            font-weight: 500;
+            line-height: 0.92;
+            letter-spacing: -0.03em;
+        }
+        .hero-title span { display: block; }
+
+        .description-block {
+            grid-column: 8 / span 5;
+            font-size: 16px;
+            line-height: 1.5;
+            color: #d1d4dc;
+            max-width: 460px;
+        }
+
+        footer {
+            display: flex;
+            justify-content: space-between;
+            font-size: 11px;
+            color: var(--text-muted);
+            text-transform: uppercase;
+        }
+
+        #tracking-section {
+            background: rgba(6, 7, 9, 0.15);
+            backdrop-filter: blur(1px);
+        }
+
+        .sandbox-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid rgba(255,255,255,0.04);
+            padding-bottom: 20px;
+        }
+
+        .status-tag {
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .status-dot {
+            width: 6px;
+            height: 6px;
+            background-color: var(--text-muted);
+            border-radius: 50%;
+            transition: all 0.5s ease;
+        }
+
+        .status-dot.active {
+            background-color: var(--accent-green);
+            box-shadow: 0 0 10px var(--accent-green);
+        }
+
+        #object {
+            position: fixed;
+            z-index: 10000;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: 
+                width 0.5s cubic-bezier(0.16, 1, 0.3, 1),
+                height 0.5s cubic-bezier(0.16, 1, 0.3, 1),
+                border-radius 0.5s cubic-bezier(0.16, 1, 0.3, 1),
+                background-color 0.5s cubic-bezier(0.16, 1, 0.3, 1),
+                border-color 0.5s cubic-bezier(0.16, 1, 0.3, 1),
+                backdrop-filter 0.5s cubic-bezier(0.16, 1, 0.3, 1),
+                box-shadow 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        #object.mode-crosshair {
+            width: 24px;
+            height: 24px;
+            border-radius: 0%;
+        }
+
+        #object.mode-crosshair::before {
+            content: '';
+            position: absolute;
+            width: 100%;
+            height: 1px;
+            background-color: rgba(255, 255, 255, 0.6);
+        }
+
+        #object.mode-crosshair::after {
+            content: '';
+            position: absolute;
+            width: 1px;
+            height: 100%;
+            background-color: rgba(255, 255, 255, 0.6);
+        }
+
+        #object.mode-circle {
+            width: 110px;
+            height: 110px;
+            background: rgba(255, 255, 255, 0.02);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            backdrop-filter: blur(20px);
+            border-radius: 50%;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.6);
+        }
+
+        #object.mode-circle::before {
+            content: '';
+            position: absolute;
+            width: 8px;
+            height: 8px;
+            border: 1.5px solid rgba(255, 255, 255, 0.3);
+            border-radius: 50%;
+        }
+
+        #object.mode-circle::after {
+            content: '';
+            position: absolute;
+            width: 0px;
+            height: 0px;
+            opacity: 0;
+        }
+
+        #cam { display: none; }
+
+        .instruction-overlay {
+            position: absolute;
+            top: 45%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            color: var(--text-muted);
+            font-size: 13px;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            pointer-events: none;
+            transition: opacity 0.6s ease;
+            line-height: 1.8;
+        }
+
+        .instruction-overlay span {
+            color: #ffffff;
+            display: block;
+            font-size: 16px;
+            margin-bottom: 8px;
+            letter-spacing: 0px;
+            text-transform: none;
+        }
+
+        /* --- SECCIÓN DE USOS / MANIFESTO --- */
+        .usos-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid rgba(255,255,255,0.04);
+            padding-bottom: 20px;
+        }
+
+        .usos-body {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            gap: 44px;
+            max-width: 980px;
+        }
+
+        .usos-intro {
+            font-size: clamp(22px, 3.2vw, 36px);
+            font-weight: 500;
+            line-height: 1.35;
+            letter-spacing: -0.01em;
+            color: #ffffff;
+        }
+
+        .usos-intro em {
+            font-style: normal;
+            color: var(--text-muted);
+        }
+
+        .usos-list {
+            display: flex;
+            flex-direction: column;
+            border-top: 1px solid rgba(255,255,255,0.06);
+        }
+
+        .usos-item {
+            display: grid;
+            grid-template-columns: 56px 1fr 1.1fr;
+            gap: 28px;
+            align-items: baseline;
+            padding: 20px 0;
+            border-bottom: 1px solid rgba(255,255,255,0.06);
+            transition: opacity 0.4s ease;
+        }
+
+        .usos-item:hover { opacity: 0.7; }
+
+        .usos-number {
+            font-size: 11px;
+            color: var(--text-muted);
+            letter-spacing: 0.1em;
+        }
+
+        .usos-title {
+            font-size: 17px;
+            font-weight: 500;
+            letter-spacing: -0.01em;
+        }
+
+        .usos-desc {
+            font-size: 13px;
+            line-height: 1.55;
+            color: var(--text-muted);
+            max-width: 440px;
+        }
+
+        @media (max-width: 860px) {
+            .usos-item {
+                grid-template-columns: 1fr;
+                gap: 8px;
+            }
+        }
+
+        /* --- GUÍA DE VOZ --- */
+        .guide-btn {
+            background: transparent;
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            color: var(--text-color);
+            font-size: 10px;
+            text-transform: uppercase;
+            letter-spacing: 0.12em;
+            padding: 9px 18px;
+            border-radius: 20px;
+            cursor: none;
+            display: flex;
+            align-items: center;
+            gap: 9px;
+            font-family: var(--font-sans);
+            transition: border-color 0.35s ease, color 0.35s ease;
+        }
+
+        .guide-btn:hover {
+            border-color: var(--engine-accent);
+        }
+
+        .guide-btn.active {
+            border-color: var(--accent-green);
+            color: var(--accent-green);
+        }
+
+        .guide-dot {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: var(--text-muted);
+            flex-shrink: 0;
+        }
+
+        .guide-btn.active .guide-dot {
+            background: var(--accent-green);
+            box-shadow: 0 0 8px var(--accent-green);
+            animation: guide-pulse 1.6s ease-in-out infinite;
+        }
+
+        @keyframes guide-pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.25; }
+        }
+
+        .hero-footer-right {
+            display: flex;
+            align-items: center;
+            gap: 20px;
+        }
+
+        /* ==========================================================
+           RESPONSIVE — TABLETS Y MÓVILES
+        ========================================================== */
+        @media (max-width: 1024px) {
+            section { padding: 32px; }
+
+            .hero-title { grid-column: span 8; }
+            .description-block { grid-column: 9 / span 4; }
+
+            #color-picker-panel { top: 24px; right: 28px; }
+        }
+
+        @media (max-width: 768px) {
+            section { padding: 22px 20px; row-gap: 20px; }
+
+            header {
+                grid-template-columns: 1fr 1fr;
+                row-gap: 14px;
+            }
+            .meta-location { grid-column: 1 / -1; order: 2; font-size: 11px; }
+            nav {
+                grid-column: 1 / -1;
+                order: 1;
+                justify-content: flex-start;
+                gap: 18px;
+                overflow-x: auto;
+                -webkit-overflow-scrolling: touch;
+                padding-bottom: 2px;
+                white-space: nowrap;
+            }
+            nav::-webkit-scrollbar { display: none; }
+            .cta-work { grid-column: 1 / -1; order: 3; text-align: left; }
+
+            main {
+                grid-template-columns: 1fr;
+                row-gap: 20px;
+                padding-bottom: 20px;
+            }
+            .hero-title {
+                grid-column: 1 / -1;
+                font-size: clamp(38px, 11vw, 64px);
+            }
+            .description-block {
+                grid-column: 1 / -1;
+                max-width: 100%;
+                font-size: 15px;
+            }
+
+            footer {
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 10px;
+            }
+            .hero-footer-right {
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 10px;
+                width: 100%;
+            }
+
+            #color-picker-panel {
+                top: 16px;
+                right: 16px;
+                padding: 8px 12px;
+                gap: 9px;
+            }
+            .color-dot { width: 12px; height: 12px; }
+
+            .sandbox-header, .usos-header {
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 8px;
+            }
+
+            #object.mode-circle { width: 84px; height: 84px; }
+
+            .instruction-overlay { font-size: 11px; padding: 0 28px; width: 100%; }
+            .instruction-overlay span { font-size: 15px; }
+
+            .usos-intro { line-height: 1.4; }
+
+            #splash-logo { width: 190px; }
+        }
+
+        @media (max-width: 480px) {
+            section { padding: 18px 16px; }
+
+            .meta-location, .cta-work { font-size: 10px; }
+            nav { gap: 14px; font-size: 10px; }
+            .hero-title { font-size: clamp(32px, 12vw, 48px); }
+            .description-block { font-size: 14px; }
+
+            footer, .status-tag, #gesture-type { font-size: 10px; }
+
+            .usos-title { font-size: 15px; }
+            .usos-desc { font-size: 12px; max-width: 100%; }
+            .usos-intro { font-size: clamp(19px, 5.5vw, 26px); }
+
+            .guide-btn { font-size: 9px; padding: 8px 14px; }
+
+            #color-picker-panel { padding: 7px 10px; gap: 7px; }
+            .color-dot { width: 10px; height: 10px; }
+
+            #object.mode-circle { width: 68px; height: 68px; }
+
+            #splash-logo { width: 150px; max-width: 60vw; }
+        }
+
+        @media (max-height: 480px) and (orientation: landscape) {
+            section { padding: 14px 24px; row-gap: 10px; }
+            .hero-title { font-size: clamp(28px, 7vw, 40px); line-height: 1; }
+            main { padding-bottom: 10px; }
+            footer { font-size: 10px; }
+        }
+
+        @media (hover: none) and (pointer: coarse) {
+            html, body { cursor: auto; }
+            .color-dot, .guide-btn { cursor: pointer; }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="splash">
+        <img id="splash-logo" src="design/logotype.png" alt="Logo">
+    </div>
+
+    <!-- PANEL PERSONALIZADOR DE COLOR -->
+    <div id="color-picker-panel">
+        <div class="color-dot dot-blue" onclick="changeEngineColor(0x00a2ff, '#00a2ff')"></div>
+        <div class="color-dot dot-green" onclick="changeEngineColor(0x4ee1a1, '#4ee1a1')"></div>
+        <div class="color-dot dot-red" onclick="changeEngineColor(0xff3b30, '#ff3b30')"></div>
+        <div class="color-dot dot-purple" onclick="changeEngineColor(0xaf40ff, '#af40ff')"></div>
+    </div>
+
+    <div id="webgl-container"></div>
+    <div class="spatial-overlay"></div>
+
+    <div id="object" class="mode-crosshair"></div>
+    <video id="cam" autoplay playsinline></video>
+    <audio id="guide-audio" preload="auto"></audio>
+
+    <!-- INTERFAZ RESPONSABLE DEL INERTIAL SCROLL -->
+    <div id="scroll-container">
+        <div id="ui-wrapper">
+            
+            <section id="hero-section">
+                <header>
+                    <div class="meta-location">
+                        Córdoba, AR<br>
+                        <span style="color: #4a4d55;">©2026 ENVYRA</span>
+                    </div>
+                    <nav>
+                        <a href="#" class="active">Tecnología</a>
+                        <a href="#tracking-section">Sandbox Realtime</a>
+                        <a href="#usos-section">Usos</a>
+                        <a href="#">Docs</a>
+                    </nav>
+                    <a href="#" class="cta-work">Contacto ↗</a>
+                </header>
+
+                <main>
+                    <h1 class="hero-title">
+                        <span>MotionLayers</span>
+                        <span>Engine</span>
+                    </h1>
+                    <div class="description-block">
+                        MotionLayers es el motor que permite que el aire se transforme en interfaz. Una plataforma de computación espacial de vanguardia para la interacción sin contacto.
+                    </div>
+                </main>
+
+                <footer>
+                    <div>Engine Status: Standby</div>
+                    <div class="hero-footer-right">
+                        <button id="guide-toggle" class="guide-btn">
+                            <span class="guide-dot"></span>
+                            <span id="guide-toggle-label">Iniciar guía</span>
+                        </button>
+                        <div>Hacé scroll para encender los sensores ↓</div>
+                    </div>
+                </footer>
+            </section>
+
+            <section id="tracking-section">
+                <div class="sandbox-header">
+                    <div class="status-tag">
+                        <div class="status-dot" id="sensor-indicator"></div>
+                        <span id="status-text">Sensores en espera</span>
+                    </div>
+                    <div style="font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em;">
+                        Quantum Particle Controller v1.2
+                    </div>
+                </div>
+
+                <div class="instruction-overlay" id="instructions">
+                    <span>El aire se transformó en interfaz.</span>
+                    Probá: Pinch (Atracción) • Puño (Presión) • Mano Abierta (Ondas)
+                </div>
+
+                <footer>
+                    <div>Dinámica de Red: <span id="gesture-type" style="color: var(--engine-accent); font-weight: 500;">Buscando Hardware</span></div>
+                    <div>Subí para suspender los procesos ↑</div>
+                </footer>
+            </section>
+
+            <section id="usos-section">
+                <div class="usos-header">
+                    <div class="status-tag">
+                        <div class="status-dot active"></div>
+                        <span>Casos de uso</span>
+                    </div>
+                    <div style="font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em;">
+                        Manifesto — 06 aplicaciones
+                    </div>
+                </div>
+
+                <div class="usos-body">
+                    <p class="usos-intro">
+                        MotionLayers<br>
+                        <em>y sus aplicaciones</em>
+                    </p>
+
+                    <div class="usos-list">
+                        <div class="usos-item">
+                            <div class="usos-number">01</div>
+                            <div class="usos-title">Retail &amp; Vidrieras</div>
+                            <div class="usos-desc">Vitrinas que reaccionan a la mano de quien pasa por la calle. Sin pantalla táctil, sin fricción, con toda la atención puesta en la marca.</div>
+                        </div>
+                        <div class="usos-item">
+                            <div class="usos-number">02</div>
+                            <div class="usos-title">Presentaciones ejecutivas</div>
+                            <div class="usos-desc">Avanzá slides, girá modelos 3D y controlá el ritmo de un pitch sin tocar el mouse ni el control remoto.</div>
+                        </div>
+                        <div class="usos-item">
+                            <div class="usos-number">03</div>
+                            <div class="usos-title">Instalaciones de arte digital</div>
+                            <div class="usos-desc">Piezas que responden al cuerpo del visitante en tiempo real. La obra cambia según quién la mira y cómo se mueve.</div>
+                        </div>
+                        <div class="usos-item">
+                            <div class="usos-number">04</div>
+                            <div class="usos-title">Accesibilidad motriz</div>
+                            <div class="usos-desc">Una alternativa de control para quienes no pueden operar un mouse o teclado convencional, usando solo una cámara.</div>
+                        </div>
+                        <div class="usos-item">
+                            <div class="usos-number">05</div>
+                            <div class="usos-title">Eventos &amp; activaciones de marca</div>
+                            <div class="usos-desc">Stands y experiencias en vivo donde el público es el input. Nadie mira una pantalla pasiva, todos prueban algo.</div>
+                        </div>
+                        <div class="usos-item">
+                            <div class="usos-number">06</div>
+                            <div class="usos-title">Educación &amp; STEM</div>
+                            <div class="usos-desc">Clases donde tocar un modelo molecular o un mapa 3D con la mano hace que el concepto se entienda más rápido que con un mouse.</div>
+                        </div>
+                    </div>
+                </div>
+
+                <footer>
+                    <div>Estado: Manifiesto activo</div>
+                    <div>Bajá para ver documentación técnica ↓</div>
+                </footer>
+            </section>
+
+        </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <script>
+        let handActive = false;
+        let isSandboxActive = false;
+        let hand3D = new THREE.Vector3(0, 0, 0);
+        let currentGesture = "none";
+        let introActive = false;
+        let introAnimationComplete = false;
+        let activeHexColor = 0x00a2ff;
+
+        // ----------------------------------------------------
+        // GUÍA DE VOZ (AUDIOS PREGRABADOS)
+        // ----------------------------------------------------
+        let guideActive = false;
+        let currentGuideSection = null;
+
+        // Editá estos paths si tus mp3 están en otra carpeta o con otro nombre
+        const guideAudioSrc = {
+            "hero-section": "AVA assistant/voice01.mp3",
+            "tracking-section": "AVA assistant/voice02.mp3",
+            "usos-section": "AVA assistant/voice03.mp3"
+        };
+
+        const guideAudio = document.getElementById("guide-audio");
+
+        function playGuideSection(sectionId) {
+            if (!guideActive) return;
+            const src = guideAudioSrc[sectionId];
+            if (!src) return;
+
+            guideAudio.pause();
+            guideAudio.src = src;
+            guideAudio.currentTime = 0;
+            guideAudio.play().catch(err => console.log("Audio de guía bloqueado:", err));
+        }
+
+        const guideToggleBtn = document.getElementById("guide-toggle");
+        const guideToggleLabel = document.getElementById("guide-toggle-label");
+
+        guideToggleBtn.addEventListener("click", () => {
+            guideActive = !guideActive;
+            guideToggleBtn.classList.toggle("active", guideActive);
+            guideToggleLabel.innerText = guideActive ? "Guía activada" : "Iniciar guía";
+
+            if (guideActive) {
+                playGuideSection(currentGuideSection || "hero-section");
+            } else {
+                guideAudio.pause();
+                guideAudio.currentTime = 0;
+            }
+        });
+
+        // ----------------------------------------------------
+        // LÓGICA DE PERSONALIZACIÓN DE COLOR EN CALIENTE
+        // ----------------------------------------------------
+        function changeEngineColor(hex, cssValue) {
+            activeHexColor = hex;
+            material.color.setHex(hex);
+            document.documentElement.style.setProperty('--engine-accent', cssValue);
+        }
+
+        // ----------------------------------------------------
+        // MOTOR DE SCROLL INERCIAL (SMOOTH SCROLL NATIVO)
+        // ----------------------------------------------------
+        const scrollWrapper = document.getElementById('ui-wrapper');
+        let currentYScroll = 0;
+        let targetYScroll = 0;
+        const easeFactor = 0.075; // Controla la fricción/suavidad de la inercia (curva Apple)
+
+        window.addEventListener('wheel', (e) => {
+            if (!introActive) return; // Bloqueado hasta que termine el splash
+            
+            // Calculamos el límite del scroll vertical total del UI wrapper
+            const maxScroll = scrollWrapper.getBoundingClientRect().height - window.innerHeight;
+            targetYScroll += e.deltaY;
+            targetYScroll = Math.max(0, Math.min(targetYScroll, maxScroll));
+        }, { passive: true });
+
+        // --- SOPORTE TÁCTIL (MÓVILES Y TABLETS) ---
+        // El scroll nativo está bloqueado (overflow: hidden), así que traducimos
+        // el drag del dedo al mismo motor inercial que usa el wheel.
+        let touchLastY = 0;
+
+        window.addEventListener('touchstart', (e) => {
+            if (!introActive) return;
+            touchLastY = e.touches[0].clientY;
+        }, { passive: true });
+
+        window.addEventListener('touchmove', (e) => {
+            if (!introActive) return;
+
+            const touchY = e.touches[0].clientY;
+            const deltaY = touchLastY - touchY; // deslizar hacia arriba = scrollear hacia abajo
+            touchLastY = touchY;
+
+            const maxScroll = scrollWrapper.getBoundingClientRect().height - window.innerHeight;
+            targetYScroll += deltaY * 1.6; // multiplicador para que se sienta natural al dedo
+            targetYScroll = Math.max(0, Math.min(targetYScroll, maxScroll));
+        }, { passive: true });
+
+        function updateInertialScroll() {
+            // Interpolación matemática lineal (LERP) para crear el efecto inercial
+            currentYScroll += (targetYScroll - currentYScroll) * easeFactor;
+            
+            // Desplazamos la interfaz completa con translate3d acelerado por GPU
+            scrollWrapper.style.transform = `translate3d(0, ${-currentYScroll}px, 0)`;
+
+            // Disparador manual para el Sandbox activo según la posición simulada de scroll
+            const trackingTop = document.getElementById('tracking-section').offsetTop;
+            const usosTop = document.getElementById('usos-section').offsetTop;
+            const insideSandboxRange = currentYScroll > trackingTop - window.innerHeight * 0.5
+                && currentYScroll < usosTop - window.innerHeight * 0.5;
+
+            if (insideSandboxRange) {
+                if (!isSandboxActive) triggerSandboxState(true);
+            } else {
+                if (isSandboxActive) triggerSandboxState(false);
+            }
+
+            // Detección de sección activa para la guía de voz
+            let activeSectionId;
+            if (currentYScroll < trackingTop - window.innerHeight * 0.5) {
+                activeSectionId = "hero-section";
+            } else if (currentYScroll < usosTop - window.innerHeight * 0.5) {
+                activeSectionId = "tracking-section";
+            } else {
+                activeSectionId = "usos-section";
+            }
+
+            if (activeSectionId !== currentGuideSection) {
+                currentGuideSection = activeSectionId;
+                playGuideSection(activeSectionId);
+            }
+
+            requestAnimationFrame(updateInertialScroll);
+        }
+        requestAnimationFrame(updateInertialScroll);
+
+
+        // ----------------------------------------------------
+        // CONFIGURACIÓN DEL MOTOR DE PARTÍCULAS
+        // ----------------------------------------------------
+        const container = document.getElementById('webgl-container');
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.z = 32;
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        container.appendChild(renderer.domElement);
+
+        const geometry = new THREE.BufferGeometry();
+        const count = 1800;
+        const positions = new Float32Array(count * 3);
+        
+        const finalX = new Float32Array(count);
+        const finalY = new Float32Array(count);
+        const finalZ = new Float32Array(count);
+
+        let idx = 0;
+        for(let x = -35; x < 35; x += 1.4) {
+            for(let z = -22; z < 22; z += 1.3) {
+                finalX[idx] = x + (Math.random() - 0.5) * 0.3;
+                finalY[idx] = (Math.sin(x * 0.25) * Math.cos(z * 0.25)) * 2.5;
+                finalZ[idx] = z + (Math.random() - 0.5) * 0.3;
+
+                positions[idx * 3] = (Math.random() - 0.5) * 180;
+                positions[idx * 3 + 1] = (Math.random() - 0.5) * 180;
+                positions[idx * 3 + 2] = (Math.random() - 0.5) * 180;
+                idx++;
+            }
+        }
+        geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+
+        const material = new THREE.PointsMaterial({
+            size: 0.15,
+            color: activeHexColor,
+            transparent: true,
+            opacity: 0.0,
+            blending: THREE.AdditiveBlending
+        });
+
+        const particleSystem = new THREE.Points(geometry, material);
+        particleSystem.rotation.x = 0.5;
+        scene.add(particleSystem);
+
+        let mouseX = 0, mouseY = 0, targetCamX = 0, targetCamY = 0;
+        let targetX = window.innerWidth / 2;
+        let targetY = window.innerHeight / 2;
+
+        document.addEventListener('mousemove', (e) => {
+            mouseX = (e.clientX - window.innerWidth / 2) / 120;
+            mouseY = (e.clientY - window.innerHeight / 2) / 120;
+
+            if (!isSandboxActive) {
+                targetX = e.clientX;
+                targetY = e.clientY;
+            }
+        });
+
+        const clock = new THREE.Clock();
+
+        function animateThree() {
+            requestAnimationFrame(animateThree);
+            const elapsedTime = clock.getElapsedTime();
+            const posAttr = geometry.attributes.position;
+
+            if (introActive) {
+                let closeParticlesCount = 0;
+
+                for (let i = 0; i < count; i++) {
+                    let x = posAttr.getX(i);
+                    let y = posAttr.getY(i);
+                    let z = posAttr.getZ(i);
+
+                    const tX = finalX[i];
+                    const tZ = finalZ[i];
+                    let tY = finalY[i] + Math.sin(elapsedTime * 1.3 + tX * 0.3) * 0.6;
+
+                    if (introAnimationComplete && handActive && isSandboxActive) {
+                        const dx = tX - hand3D.x;
+                        const dy = y - hand3D.y;
+                        const distToHand = Math.sqrt(dx * dx + dy * dy);
+                        const influenceRadius = 15;
+
+                        if (distToHand < influenceRadius) {
+                            const force = (influenceRadius - distToHand) / influenceRadius;
+
+                            if (currentGesture === "pinch") {
+                                tY = THREE.MathUtils.lerp(tY, hand3D.y, force * 0.85);
+                            } else if (currentGesture === "fist") {
+                                tY = tY - (force * 6.5);
+                            } else if (currentGesture === "open") {
+                                tY = tY + Math.sin(elapsedTime * 6.5 - distToHand * 0.6) * 2.5 * force;
+                            }
+                        }
+                    }
+
+                    if (!introAnimationComplete) {
+                        x += (tX - x) * 0.045;
+                        y += (tY - y) * 0.045;
+                        z += (tZ - z) * 0.045;
+
+                        if (Math.abs(x - tX) < 0.3 && Math.abs(z - tZ) < 0.3) {
+                            closeParticlesCount++;
+                        }
+                    } else {
+                        x = tX;
+                        z = tZ;
+                        y += (tY - y) * 0.16;
+                    }
+
+                    posAttr.setXYZ(i, x, y, z);
+                }
+
+                if (!introAnimationComplete && closeParticlesCount > count * 0.92) {
+                    introAnimationComplete = true;
+                    document.getElementById('ui-wrapper').style.opacity = "1";
+                    document.getElementById('color-picker-panel').style.opacity = "1";
+                }
+            }
+
+            posAttr.needsUpdate = true;
+
+            targetCamX += (mouseX - targetCamX) * 0.05;
+            targetCamY += (mouseY - targetCamY) * 0.05;
+            particleSystem.rotation.y = targetCamX * 0.1;
+            particleSystem.rotation.x = 0.5 + (targetCamY * 0.06);
+
+            renderer.render(scene, camera);
+        }
+        animateThree();
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // ----------------------------------------------------
+        // INTRO AUTOMÁTICA: LOGO CENTRADO Y LUEGO REVEAL
+        // ----------------------------------------------------
+        const splash = document.getElementById('splash');
+        const splashLogo = document.getElementById('splash-logo');
+
+        // 1. Aparece el logo (fade in)
+        requestAnimationFrame(() => {
+            setTimeout(() => splashLogo.classList.add('visible'), 100);
+        });
+
+        // 2. Después de unos segundos mostrando el logo, arranca el resto
+        setTimeout(() => {
+            splash.style.opacity = '0';
+            splash.style.pointerEvents = 'none';
+            setTimeout(() => splash.remove(), 1000);
+
+            const audio = new Audio('sound.mp3');
+            audio.play().catch(err => console.log("Audio block/missing:", err));
+
+            introActive = true;
+            material.opacity = 0.45;
+        }, 2800);
+
+        // ----------------------------------------------------
+        // LÓGICA DE TRACKING DE GESTOS (MEDIAPIPE)
+        // ----------------------------------------------------
+        const video = document.getElementById("cam");
+        const object = document.getElementById("object");
+        const indicator = document.getElementById("sensor-indicator");
+        const statusText = document.getElementById("status-text");
+        const gestureTypeDisplay = document.getElementById("gesture-type");
+        const instructions = document.getElementById("instructions");
+
+        let smoothFactor = 0.22;
+        let currentX = targetX;
+        let currentY = targetY;
+        let rotation = 0;
+        let lastHandX = null;
+        let trackingInitialized = false;
+
+        function dist(a, b) { return Math.sqrt(Math.pow(a.x - b.x, 2) + Math.pow(a.y - b.y, 2)); }
+        function detectPinch(hand) { return dist(hand[4], hand[8]) < 0.055; }
+        
+        function detectFist(hand) {
+            const tips = [8, 12, 16, 20], mcp = [5, 9, 13, 17];
+            let folded = 0;
+            for (let i = 0; i < tips.length; i++) {
+                if (hand[tips[i]].y > hand[mcp[i]].y) folded++;
+            }
+            return folded >= 3;
+        }
+
+        function detectOpen(hand) {
+            const tips = [8, 12, 16, 20], mcp = [5, 9, 13, 17];
+            let extended = 0;
+            for (let i = 0; i < tips.length; i++) {
+                if (hand[tips[i]].y < hand[mcp[i]].y) extended++;
+            }
+            return extended >= 3;
+        }
+
+        function onResults(results) {
+            if (!isSandboxActive) return;
+
+            if (!results.multiHandLandmarks || results.multiHandLandmarks.length === 0) {
+                handActive = false;
+                currentGesture = "none";
+                gestureTypeDisplay.innerText = "Escaneando espacio...";
+                gestureTypeDisplay.style.color = "var(--text-muted)";
+                return;
+            }
+
+            handActive = true;
+            const hand = results.multiHandLandmarks[0];
+            const pinch = detectPinch(hand);
+            const fist = detectFist(hand);
+            const open = detectOpen(hand);
+
+            if (pinch) {
+                currentGesture = "pinch";
+                gestureTypeDisplay.innerText = "Atracción Gravitatoria (Pinch)";
+                gestureTypeDisplay.style.color = "var(--accent-green)";
+                instructions.style.opacity = "0.15";
+                object.style.boxShadow = "0 0 45px var(--accent-green)";
+                object.style.borderColor = "var(--accent-green)";
+                material.color.setHex(0x4ee1a1);
+            } else if (fist) {
+                currentGesture = "fist";
+                gestureTypeDisplay.innerText = "Presión de Malla (Puño)";
+                gestureTypeDisplay.style.color = "var(--accent-red)";
+                object.style.transform = `translate(-50%, -50%) scale(0.55) rotate(${rotation}deg)`;
+                object.style.boxShadow = "0 0 45px var(--accent-red)";
+                object.style.borderColor = "var(--accent-red)";
+                material.color.setHex(0xff3b30);
+            } else if (open) {
+                currentGesture = "open";
+                gestureTypeDisplay.innerText = "Ondas de Frecuencia (Abierta)";
+                gestureTypeDisplay.style.color = "var(--accent-blue)";
+                object.style.boxShadow = "0 0 45px var(--accent-blue)";
+                object.style.borderColor = "var(--accent-blue)";
+                material.color.setHex(activeHexColor);
+
+                const rx = hand[9].x * window.innerWidth;
+                if (lastHandX !== null) {
+                    const delta = rx - lastHandX;
+                    rotation -= delta * 0.25; 
+                }
+                lastHandX = rx;
+                object.style.transform = `translate(-50%, -50%) scale(1.15) rotate(${rotation}deg)`;
+            } else {
+                currentGesture = "none";
+                gestureTypeDisplay.innerText = "Tracking Conectado";
+                gestureTypeDisplay.style.color = "var(--text-color)";
+                object.style.boxShadow = "0 12px 40px rgba(0,0,0,0.6)";
+                object.style.borderColor = "rgba(255,255,255,0.08)";
+                object.style.transform = `translate(-50%, -50%) scale(1) rotate(${rotation}deg)`;
+                material.color.setHex(activeHexColor);
+            }
+
+            if (!open) lastHandX = null;
+
+            // Mapeo en espejo corregido para la cámara frontal
+            const rx2d = hand[9].x * window.innerWidth;
+            const ry2d = hand[9].y * window.innerHeight;
+            targetX = window.innerWidth - rx2d;
+            targetY = ry2d;
+
+            hand3D.x = ((1 - hand[9].x) - 0.5) * 62; 
+            hand3D.y = (0.5 - hand[9].y) * 38;
+        }
+
+        function animateObject() {
+            currentX += (targetX - currentX) * smoothFactor;
+            currentY += (targetY - currentY) * smoothFactor;
+            object.style.left = currentX + "px";
+            object.style.top = currentY + "px";
+            requestAnimationFrame(animateObject);
+        }
+        animateObject();
+
+        // ----------------------------------------------------
+        // CAPA MANEJADORA DE ESTADOS (REEMPLAZO DE INTERSECTION OBSERVER)
+        // ----------------------------------------------------
+        function triggerSandboxState(activate) {
+            if (activate) {
+                isSandboxActive = true;
+                object.classList.remove("mode-crosshair");
+                object.classList.add("mode-circle");
+
+                if (!trackingInitialized && introAnimationComplete) {
+                    trackingInitialized = true;
+                    statusText.innerText = "Calibrando hardware...";
+                    indicator.style.backgroundColor = "#ffcc00";
+
+                    cam.start()
+                        .then(() => {
+                            statusText.innerText = "Sensores Espaciales Activos";
+                            indicator.classList.add("active");
+                        })
+                        .catch(err => {
+                            statusText.innerText = "Fallo de conexión de cámara";
+                            console.error(err);
+                        });
+                }
+            } else {
+                isSandboxActive = false;
+                handActive = false;
+                object.classList.remove("mode-circle");
+                object.classList.add("mode-crosshair");
+                
+                object.style.boxShadow = "";
+                object.style.borderColor = "";
+                object.style.transform = "";
+                material.color.setHex(activeHexColor);
+            }
+        }
+
+        const hands = new Hands({
+            locateFile: (f) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}`,
+        });
+        hands.setOptions({
+            maxNumHands: 1,
+            modelComplexity: 1,
+            smoothLandmarks: true,
+            minDetectionConfidence: 0.7,
+            minTrackingConfidence: 0.7,
+        });
+        hands.onResults(onResults);
+
+        const cam = new Camera(video, {
+            onFrame: async () => { await hands.send({ image: video }); },
+            width: 640,
+            height: 480,
+        });
+    </script>
+</body>
+</html>
